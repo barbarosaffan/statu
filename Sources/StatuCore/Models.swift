@@ -504,6 +504,10 @@ public struct RingBuffer<Element: Sendable>: Sendable {
 
     public var values: [Element] {
         guard storage.count == capacity else { return storage }
-        return Array(storage[writeIndex...]) + Array(storage[..<writeIndex])
+        var result: [Element] = []
+        result.reserveCapacity(capacity)
+        result.append(contentsOf: storage[writeIndex...])
+        result.append(contentsOf: storage[..<writeIndex])
+        return result
     }
 }

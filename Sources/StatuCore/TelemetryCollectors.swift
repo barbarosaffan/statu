@@ -206,30 +206,84 @@ enum MemoryCollector {
 
 // MARK: - GPU Collector (IOKit IOAccelerator)
 
-enum GPUCollector {
-    static func sample() -> GPUSample {
+final class GPUCollector {
+    private struct CachedAccelerator {
+        let service: io_service_t
+        let name: String
+    }
+
+    private let perfStatsKey: CFString = "PerformanceStatistics" as CFString
+    private let modelKey: CFString = "model" as CFString
+
+    private var accelerators: [CachedAccelerator] = []
+
+    init() {
+        discoverAccelerators()
+    }
+
+    deinit {
+        releaseAccelerators()
+    }
+
+    func sample() -> GPUSample {
+        if accelerators.isEmpty {
+            discoverAccelerators()
+        }
+
+        if let sample = readFromCachedAccelerators() {
+            return sample
+        }
+
+        // Re-discover once in case GPU topology changed (e.g. eGPU detach/attach).
+        discoverAccelerators()
+        return readFromCachedAccelerators() ?? GPUSample()
+    }
+
+    private func discoverAccelerators() {
+        releaseAccelerators()
+
         var iterator: io_iterator_t = 0
         let kr = IOServiceGetMatchingServices(
             kIOMainPortDefault,
             IOServiceMatching("IOAccelerator"),
             &iterator
         )
-        guard kr == kIOReturnSuccess else { return GPUSample() }
+        guard kr == kIOReturnSuccess else { return }
         defer { IOObjectRelease(iterator) }
-
-        var best = GPUSample()
-        var found = false
 
         while true {
             let service = IOIteratorNext(iterator)
             if service == 0 { break }
-            defer { IOObjectRelease(service) }
+            let modelName = (IORegistryEntryCreateCFProperty(
+                service,
+                modelKey,
+                kCFAllocatorDefault,
+                0
+            )?.takeRetainedValue() as? String) ?? "Apple GPU"
+            accelerators.append(CachedAccelerator(service: service, name: modelName))
+        }
+    }
 
-            var propsRef: Unmanaged<CFMutableDictionary>?
-            guard IORegistryEntryCreateCFProperties(service, &propsRef, kCFAllocatorDefault, 0) == kIOReturnSuccess,
-                  let dict = propsRef?.takeRetainedValue() as? [String: Any],
-                  let stats = dict["PerformanceStatistics"] as? [String: Any]
-            else { continue }
+    private func releaseAccelerators() {
+        for accel in accelerators {
+            IOObjectRelease(accel.service)
+        }
+        accelerators.removeAll(keepingCapacity: true)
+    }
+
+    private func readFromCachedAccelerators() -> GPUSample? {
+        var best = GPUSample()
+        var found = false
+
+        for accel in accelerators {
+            guard let stats = IORegistryEntryCreateCFProperty(
+                accel.service,
+                perfStatsKey,
+                kCFAllocatorDefault,
+                0
+            )?.takeRetainedValue() as? [String: Any] else {
+                continue
+            }
 
             let deviceUtil = (stats["Device Utilization %"] as? NSNumber)?.doubleValue
                 ?? (stats["GPU Activity(%)"] as? NSNumber)?.doubleValue
@@ -238,10 +292,9 @@ enum GPUCollector {
             let tilerUtil = (stats["Tiler Utilization %"] as? NSNumber)?.doubleValue ?? deviceUtil
             let inUse = (stats["In use system memory"] as? NSNumber)?.uint64Value ?? 0
             let alloc = (stats["Alloc system memory"] as? NSNumber)?.uint64Value ?? 0
-            let name = (dict["model"] as? String) ?? "Apple GPU"
 
             let candidate = GPUSample(
-                name: name,
+                name: accel.name,
                 utilization: min(1, max(0, deviceUtil / 100.0)),
                 rendererUtilization: min(1, max(0, rendererUtil / 100.0)),
                 tilerUtilization: min(1, max(0, tilerUtil / 100.0)),
@@ -254,7 +307,7 @@ enum GPUCollector {
             }
         }
 
-        return best
+        return found ? best : nil
     }
 }
 
@@ -383,43 +436,42 @@ final class NetworkCollector {
         var cursor: UnsafeMutablePointer<ifaddrs>? = first
         while let current = cursor {
             let ifa = current.pointee
-            let name = String(cString: ifa.ifa_name)
+            cursor = ifa.ifa_next
+
             let flags = Int32(ifa.ifa_flags)
-            let isUp = (flags & IFF_UP) != 0 && (flags & IFF_RUNNING) != 0
-            let isLoopback = (flags & IFF_LOOPBACK) != 0
+            guard (flags & IFF_UP) != 0,
+                  (flags & IFF_RUNNING) != 0,
+                  (flags & IFF_LOOPBACK) == 0,
+                  let cName = ifa.ifa_name,
+                  Self.isPhysicalInterfaceName(cName),
+                  let addr = ifa.ifa_addr
+            else { continue }
 
-            // Sum physical NICs only (en*, pdp_ip*) to avoid double-counting utun/bridge/awdl virtual traffic.
-            let isPhysical = name.hasPrefix("en") || name.hasPrefix("pdp_ip")
-
-            if isUp && !isLoopback && isPhysical, let addr = ifa.ifa_addr {
-                let family = Int32(addr.pointee.sa_family)
-                if family == AF_LINK, let data = ifa.ifa_data {
-                    let netData = data.assumingMemoryBound(to: if_data.self).pointee
-                    inBytes &+= UInt64(netData.ifi_ibytes)
-                    outBytes &+= UInt64(netData.ifi_obytes)
-                } else if family == AF_INET {
-                    var hostBuf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                    if getnameinfo(
-                        addr,
-                        socklen_t(addr.pointee.sa_len),
-                        &hostBuf,
-                        socklen_t(hostBuf.count),
-                        nil,
-                        0,
-                        NI_NUMERICHOST
-                    ) == 0 {
-                        let ipBytes = hostBuf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
-                        let ip = String(decoding: ipBytes, as: UTF8.self)
-                        if name == primaryInterface {
-                            primaryIP = ip
-                        } else if fallbackIP == nil {
-                            fallbackIP = ip
-                            fallbackIface = name
-                        }
+            let family = Int32(addr.pointee.sa_family)
+            if family == AF_LINK, let data = ifa.ifa_data {
+                let netData = data.assumingMemoryBound(to: if_data.self).pointee
+                inBytes &+= UInt64(netData.ifi_ibytes)
+                outBytes &+= UInt64(netData.ifi_obytes)
+            } else if family == AF_INET {
+                let ip: String? = addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { sinPtr in
+                    var sinAddr = sinPtr.pointee.sin_addr
+                    return withUnsafeTemporaryAllocation(of: CChar.self, capacity: Int(INET_ADDRSTRLEN)) { buf in
+                        guard let base = buf.baseAddress,
+                              inet_ntop(AF_INET, &sinAddr, base, socklen_t(INET_ADDRSTRLEN)) != nil
+                        else { return nil }
+                        return String(cString: base)
+                    }
+                }
+                if let ip {
+                    let name = String(cString: cName)
+                    if name == primaryInterface {
+                        primaryIP = ip
+                    } else if fallbackIP == nil {
+                        fallbackIP = ip
+                        fallbackIface = name
                     }
                 }
             }
-            cursor = ifa.ifa_next
         }
 
         let now = ContinuousClock.now
@@ -445,6 +497,12 @@ final class NetworkCollector {
             downloadBytesPerSec: downRate,
             uploadBytesPerSec: upRate
         )
+    }
+
+    // Sum physical NICs only (en*, pdp_ip*) to avoid double-counting utun/bridge/awdl virtual traffic.
+    private static func isPhysicalInterfaceName(_ cName: UnsafePointer<CChar>) -> Bool {
+        if cName[0] == 101 && cName[1] == 110 { return true } // "en*"
+        return strncmp(cName, "pdp_ip", 6) == 0
     }
 }
 
@@ -527,11 +585,20 @@ enum BatteryCollector {
 // MARK: - On-Demand Process Collector (libproc syscalls — never spawns `ps`/`top`)
 
 final class ProcessCollector {
+    private struct Candidate {
+        let pid: Int32
+        let cpuPercent: Double
+        let memoryBytes: UInt64
+    }
+
     private var previousCPUTimeNS: [Int32: UInt64] = [:]
+    private var nextCPUTimeNS: [Int32: UInt64] = [:]
     private var previousSampleTime: ContinuousClock.Instant?
     private let timebaseNumer: UInt64
     private let timebaseDenom: UInt64
     private var nameCache: [Int32: String] = [:]
+    private var pidBuffer: [pid_t] = []
+    private var pathBuffer = [UInt8](repeating: 0, count: 1024)
 
     init() {
         var info = mach_timebase_info_data_t()
@@ -550,24 +617,34 @@ final class ProcessCollector {
         guard bufferBytes > 0 else { return ([], []) }
 
         let pidCount = Int(bufferBytes) / MemoryLayout<pid_t>.stride + 32
-        var pids = [pid_t](repeating: 0, count: pidCount)
-        let filledBytes = proc_listallpids(&pids, Int32(pidCount * MemoryLayout<pid_t>.stride))
+        if pidBuffer.count < pidCount {
+            pidBuffer = [pid_t](repeating: 0, count: pidCount)
+        }
+        let filledBytes = proc_listallpids(&pidBuffer, Int32(pidBuffer.count * MemoryLayout<pid_t>.stride))
         guard filledBytes > 0 else { return ([], []) }
 
         let actualCount = Int(filledBytes) / MemoryLayout<pid_t>.stride
         let now = ContinuousClock.now
         let elapsedNS: Double? = previousSampleTime.map { secondsBetween($0, now) * 1_000_000_000.0 }
 
-        var nextCPUTimeNS: [Int32: UInt64] = Dictionary(minimumCapacity: actualCount)
-        var results: [ProcessUsage] = []
-        results.reserveCapacity(min(actualCount, 256))
+        nextCPUTimeNS.removeAll(keepingCapacity: true)
+        if nextCPUTimeNS.capacity < actualCount {
+            nextCPUTimeNS.reserveCapacity(actualCount)
+        }
+
+        let k = max(0, limit)
+        var topCPUCandidates: [Candidate] = []
+        var topMemCandidates: [Candidate] = []
+        topCPUCandidates.reserveCapacity(k)
+        topMemCandidates.reserveCapacity(k)
 
         var taskInfo = proc_taskinfo()
         let taskInfoSize = Int32(MemoryLayout<proc_taskinfo>.size)
         let myPid = getpid()
+        let timebaseScale = Double(timebaseNumer) / Double(timebaseDenom)
 
         for i in 0..<actualCount {
-            let pid = pids[i]
+            let pid = pidBuffer[i]
             guard pid > 0 else { continue }
 
             let ret = proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &taskInfo, taskInfoSize)
@@ -575,8 +652,10 @@ final class ProcessCollector {
 
             let totalMachTime = taskInfo.pti_total_user &+ taskInfo.pti_total_system
             // Avoid overflow: convert via Double for large lifetimes.
-            let totalNS = UInt64(Double(totalMachTime) * Double(timebaseNumer) / Double(timebaseDenom))
+            let totalNS = UInt64(Double(totalMachTime) * timebaseScale)
             nextCPUTimeNS[pid] = totalNS
+
+            guard k > 0 else { continue }
 
             var cpuPct = 0.0
             if let dtNS = elapsedNS, dtNS > 100_000_000, let prevNS = previousCPUTimeNS[pid], totalNS >= prevNS {
@@ -584,15 +663,27 @@ final class ProcessCollector {
             }
 
             let rss = taskInfo.pti_resident_size
-            // Skip tiny sleeping daemons when sorting; always include anything noticeable.
+            // Maintain bounded top-K lists in-place and defer name resolution to only the winning PIDs.
+            if cpuPct >= 0.5 {
+                if topCPUCandidates.count < k || cpuPct > topCPUCandidates[k - 1].cpuPercent {
+                    insertTopK(
+                        Candidate(pid: pid, cpuPercent: cpuPct, memoryBytes: rss),
+                        into: &topCPUCandidates,
+                        limit: k,
+                        isHigher: { $0.cpuPercent > $1.cpuPercent }
+                    )
+                }
+            }
+
             if cpuPct >= 0.5 || rss >= 32 * 1024 * 1024 || pid == myPid {
-                let name = cachedProcessName(for: pid)
-                results.append(ProcessUsage(
-                    pid: pid,
-                    name: name,
-                    cpuPercent: cpuPct,
-                    memoryBytes: rss
-                ))
+                if topMemCandidates.count < k || rss > topMemCandidates[k - 1].memoryBytes {
+                    insertTopK(
+                        Candidate(pid: pid, cpuPercent: cpuPct, memoryBytes: rss),
+                        into: &topMemCandidates,
+                        limit: k,
+                        isHigher: { $0.memoryBytes > $1.memoryBytes }
+                    )
+                }
             }
         }
 
@@ -601,38 +692,69 @@ final class ProcessCollector {
             nameCache = nameCache.filter { nextCPUTimeNS[$0.key] != nil }
         }
 
-        previousCPUTimeNS = nextCPUTimeNS
+        swap(&previousCPUTimeNS, &nextCPUTimeNS)
         previousSampleTime = now
 
-        let topCPU = results
-            .filter { $0.cpuPercent >= 0.5 }
-            .sorted { $0.cpuPercent > $1.cpuPercent }
-            .prefix(limit)
-        let topMem = results
-            .sorted { $0.memoryBytes > $1.memoryBytes }
-            .prefix(limit)
+        let topCPU = topCPUCandidates.map {
+            ProcessUsage(
+                pid: $0.pid,
+                name: cachedProcessName(for: $0.pid),
+                cpuPercent: $0.cpuPercent,
+                memoryBytes: $0.memoryBytes
+            )
+        }
+        let topMem = topMemCandidates.map {
+            ProcessUsage(
+                pid: $0.pid,
+                name: cachedProcessName(for: $0.pid),
+                cpuPercent: $0.cpuPercent,
+                memoryBytes: $0.memoryBytes
+            )
+        }
 
-        return (Array(topCPU), Array(topMem))
+        return (topCPU, topMem)
+    }
+
+    private func insertTopK(
+        _ candidate: Candidate,
+        into list: inout [Candidate],
+        limit: Int,
+        isHigher: (Candidate, Candidate) -> Bool
+    ) {
+        var idx = list.count
+        while idx > 0 && isHigher(candidate, list[idx - 1]) {
+            idx -= 1
+        }
+        if idx < limit {
+            list.insert(candidate, at: idx)
+            if list.count > limit {
+                list.removeLast()
+            }
+        }
     }
 
     private func cachedProcessName(for pid: Int32) -> String {
         if let cached = nameCache[pid] { return cached }
 
-        var pathBuf = [CChar](repeating: 0, count: 1024)
-        let len = proc_pidpath(pid, &pathBuf, UInt32(pathBuf.count))
+        let len = pathBuffer.withUnsafeMutableBytes { raw in
+            proc_pidpath(pid, raw.baseAddress, UInt32(raw.count))
+        }
         let name: String
         if len > 0 {
-            let bytes = pathBuf.prefix(Int(len)).map { UInt8(bitPattern: $0) }
-            let fullPath = String(decoding: bytes, as: UTF8.self)
-            name = (fullPath as NSString).lastPathComponent
-        } else {
-            var nameBuf = [CChar](repeating: 0, count: 64)
-            let nLen = proc_name(pid, &nameBuf, UInt32(nameBuf.count))
-            if nLen > 0 {
-                let bytes = nameBuf.prefix(Int(nLen)).map { UInt8(bitPattern: $0) }
-                name = String(decoding: bytes, as: UTF8.self)
+            let slice = pathBuffer[0..<Int(len)]
+            let start = slice.lastIndex(of: UInt8(ascii: "/")).map { slice.index(after: $0) } ?? slice.startIndex
+            if start < slice.endIndex {
+                name = String(decoding: slice[start...], as: UTF8.self)
             } else {
-                name = "pid \(pid)"
+                name = String(decoding: slice, as: UTF8.self)
+            }
+        } else {
+            name = withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 64) { buf in
+                let nLen = proc_name(pid, buf.baseAddress, UInt32(buf.count))
+                if nLen > 0 {
+                    return String(decoding: buf.prefix(Int(nLen)), as: UTF8.self)
+                }
+                return "pid \(pid)"
             }
         }
         nameCache[pid] = name

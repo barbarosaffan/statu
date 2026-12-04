@@ -12,6 +12,15 @@ public struct TelemetryHistories: Sendable, Equatable {
     public static let empty = TelemetryHistories(cpu: [], memory: [], gpu: [], diskIO: [], networkDown: [])
 }
 
+public enum MenuBarUpdateScope: Sendable, Equatable {
+    /// Only health level and alert tag are rendered in the menu bar (Minimal / Adaptive).
+    case healthOnly
+    /// Health level, alert tag, CPU %, and Memory % are rendered (Vitals).
+    case vitals
+    /// Health level, alert tag, CPU %, Memory %, and network download rate are rendered (Full).
+    case full
+}
+
 /// Runs all hardware sampling on a single `.utility` serial queue with adaptive cadence
 /// (3.0s + 500ms leeway when closed, 1.5s when popover open) to keep CPU and wakeups near zero.
 private final class TelemetryWorker: @unchecked Sendable {
@@ -20,6 +29,7 @@ private final class TelemetryWorker: @unchecked Sendable {
     private let pathMonitor = NWPathMonitor()
 
     private let cpuCollector = CPUCollector()
+    private let gpuCollector = GPUCollector()
     private let storageCollector = StorageCollector()
     private let networkCollector = NetworkCollector()
     private let processCollector = ProcessCollector()
@@ -36,6 +46,7 @@ private final class TelemetryWorker: @unchecked Sendable {
     private var isLive = false
     private var isPaused = false
     private var useFahrenheit = false
+    private var menuBarScope: MenuBarUpdateScope = .healthOnly
     private var tickCount = 0
     private var lastTickInstant: ContinuousClock.Instant?
 
@@ -58,9 +69,9 @@ private final class TelemetryWorker: @unchecked Sendable {
     private struct MenuSignature: Equatable {
         let level: HealthLevel
         let tag: String?
-        let cpuPct: Int
-        let memPct: Int
-        let netBucket: Int
+        let cpuPct: Int?
+        let memPct: Int?
+        let netBucket: Int?
     }
 
     private let onUpdate: @Sendable (TelemetrySnapshot, HealthReport, TelemetryHistories, Bool) -> Void
@@ -142,6 +153,17 @@ private final class TelemetryWorker: @unchecked Sendable {
         }
     }
 
+    func setMenuBarUpdateScope(_ scope: MenuBarUpdateScope) {
+        queue.async { [weak self] in
+            guard let self, self.menuBarScope != scope else { return }
+            self.menuBarScope = scope
+            self.lastBroadcastMenuSignature = nil
+            if self.tickCount > 0 {
+                self.emit(forceUIUpdate: self.isLive)
+            }
+        }
+    }
+
     func triggerImmediateSample() {
         queue.async { [weak self] in
             self?.performTick(forceAll: false)
@@ -204,7 +226,7 @@ private final class TelemetryWorker: @unchecked Sendable {
         // Fast kernel metrics (always sampled, ~150 microseconds total).
         let cpu = cpuCollector.sample()
         let memory = MemoryCollector.sample()
-        let gpu = GPUCollector.sample()
+        let gpu = gpuCollector.sample()
         let network = networkCollector.sample(
             isConnected: netConnected,
             interfaceKind: netKind,
@@ -303,13 +325,33 @@ private final class TelemetryWorker: @unchecked Sendable {
     }
 
     private func emit(forceUIUpdate: Bool) {
-        let sig = MenuSignature(
-            level: latestHealth.level,
-            tag: latestHealth.menuBarTag,
-            cpuPct: Int((latestSnapshot.cpu.total * 100).rounded()),
-            memPct: Int((latestSnapshot.memory.usedRatio * 100).rounded()),
-            netBucket: Int(latestSnapshot.network.downloadBytesPerSec / 10_240) // 10 KB/s buckets
-        )
+        let sig: MenuSignature
+        switch menuBarScope {
+        case .healthOnly:
+            sig = MenuSignature(
+                level: latestHealth.level,
+                tag: latestHealth.menuBarTag,
+                cpuPct: nil,
+                memPct: nil,
+                netBucket: nil
+            )
+        case .vitals:
+            sig = MenuSignature(
+                level: latestHealth.level,
+                tag: latestHealth.menuBarTag,
+                cpuPct: Int((latestSnapshot.cpu.total * 100).rounded()),
+                memPct: Int((latestSnapshot.memory.usedRatio * 100).rounded()),
+                netBucket: nil
+            )
+        case .full:
+            sig = MenuSignature(
+                level: latestHealth.level,
+                tag: latestHealth.menuBarTag,
+                cpuPct: Int((latestSnapshot.cpu.total * 100).rounded()),
+                memPct: Int((latestSnapshot.memory.usedRatio * 100).rounded()),
+                netBucket: Int(latestSnapshot.network.downloadBytesPerSec / 10_240) // 10 KB/s buckets
+            )
+        }
         let menuChanged = sig != lastBroadcastMenuSignature
         if forceUIUpdate || menuChanged {
             lastBroadcastMenuSignature = sig
@@ -402,6 +444,10 @@ public final class SystemMonitor {
 
     public func setUseFahrenheit(_ enabled: Bool) {
         worker?.setUseFahrenheit(enabled)
+    }
+
+    public func setMenuBarUpdateScope(_ scope: MenuBarUpdateScope) {
+        worker?.setMenuBarUpdateScope(scope)
     }
 
     public func pauseForSleep() {

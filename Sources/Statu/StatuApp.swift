@@ -110,10 +110,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
 
         monitor.setUseFahrenheit(preferences.useFahrenheit)
+        monitor.setMenuBarUpdateScope(menuBarUpdateScope(for: preferences.menuBarMode))
 
         preferences.onChange = { [weak self] in
             guard let self else { return }
             self.monitor.setUseFahrenheit(self.preferences.useFahrenheit)
+            self.monitor.setMenuBarUpdateScope(self.menuBarUpdateScope(for: self.preferences.menuBarMode))
             self.renderMenuBar(health: self.latestHealth, snapshot: self.latestSnapshot, force: true)
         }
 
@@ -271,6 +273,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 string: " \(title)",
                 attributes: [.font: font, .foregroundColor: color]
             )
+        }
+    }
+
+    private func menuBarUpdateScope(for mode: MenuBarMode) -> MenuBarUpdateScope {
+        switch mode {
+        case .adaptive, .minimal: .healthOnly
+        case .vitals: .vitals
+        case .full: .full
         }
     }
 

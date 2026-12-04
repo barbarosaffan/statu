@@ -1,5 +1,5 @@
 import Foundation
-import StatuCore
+@testable import StatuCore
 import Testing
 
 @Suite("StatuCore")
@@ -178,5 +178,63 @@ struct StatuCoreTests {
         #expect(!monitor.histories.cpu.isEmpty)
 
         monitor.stop()
+    }
+
+    @Test("RingBuffer handles exact-capacity fill without reordering")
+    func ringBufferExactCapacity() {
+        var ring = RingBuffer<Int>(capacity: 4)
+        for i in 1...4 { ring.append(i) }
+        #expect(ring.count == 4)
+        #expect(ring.values == [1, 2, 3, 4])
+        ring.append(5)
+        #expect(ring.values == [2, 3, 4, 5])
+    }
+
+    @Test("ProcessCollector returns bounded, descending top-K processes with resolved names")
+    func processCollectorTopK() {
+        let collector = ProcessCollector()
+        // Prime baseline then sample again
+        _ = collector.sample(limit: 5)
+        let (topCPU, topMem) = collector.sample(limit: 5)
+
+        #expect(topCPU.count <= 5)
+        #expect(topMem.count <= 5)
+        #expect(!topMem.isEmpty)
+
+        if topCPU.count > 1 {
+            for i in 1..<topCPU.count {
+                #expect(topCPU[i - 1].cpuPercent >= topCPU[i].cpuPercent)
+            }
+        }
+        if topMem.count > 1 {
+            for i in 1..<topMem.count {
+                #expect(topMem[i - 1].memoryBytes >= topMem[i].memoryBytes)
+            }
+        }
+        for proc in topMem {
+            #expect(!proc.name.isEmpty)
+        }
+    }
+
+    @Test("Cached GPUCollector returns consistent readings across repeated ticks")
+    func gpuCollectorCachedSample() {
+        let collector = GPUCollector()
+        let first = collector.sample()
+        let second = collector.sample()
+
+        #expect(first.utilization >= 0 && first.utilization <= 1)
+        #expect(second.utilization >= 0 && second.utilization <= 1)
+        #expect(!second.name.isEmpty)
+    }
+
+    @Test("NetworkCollector samples physical interfaces without invalid IP strings")
+    func networkCollectorSample() {
+        let collector = NetworkCollector()
+        let sample = collector.sample(isConnected: true, interfaceKind: .wifi, primaryInterface: "en0")
+        #expect(sample.downloadBytesPerSec >= 0)
+        #expect(sample.uploadBytesPerSec >= 0)
+        if let ip = sample.localIP {
+            #expect(ip.split(separator: ".").count == 4)
+        }
     }
 }
