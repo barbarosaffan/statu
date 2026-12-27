@@ -238,3 +238,43 @@ struct StatuCoreTests {
         }
     }
 }
+
+@Suite("Battery power")
+struct BatteryPowerTests {
+    @Test func charging() {
+        let sample = BatteryCollector.parse([
+            "ExternalConnected": true, "IsCharging": true,
+            "PowerTelemetryData": ["SystemLoad": 17500, "SystemPowerIn": 60200, "BatteryPower": 41000]
+        ])
+        #expect(sample.systemPowerWatts == 17.5)
+        #expect(sample.inputPowerWatts == 60.2)
+        #expect(sample.chargingPowerWatts == 41)
+    }
+
+    @Test func onHoldAndUnplugged() {
+        var properties: [String: Any] = [
+            "ExternalConnected": true, "IsCharging": false,
+            "PowerTelemetryData": ["SystemPowerIn": 17500, "BatteryPower": 12000]
+        ]
+        let held = BatteryCollector.parse(properties)
+        #expect(held.inputPowerWatts == 17.5)
+        #expect(held.systemPowerWatts == nil)
+        #expect(held.chargingPowerWatts == 0)
+        properties["ExternalConnected"] = false
+        let unplugged = BatteryCollector.parse(properties)
+        #expect(unplugged.inputPowerWatts == nil)
+        #expect(unplugged.chargingPowerWatts == nil)
+    }
+
+    @Test func fallbackAndMissingReadings() {
+        var properties: [String: Any] = [
+            "ExternalConnected": true, "IsCharging": true, "AdapterDetails": ["Watts": 100],
+            "Voltage": 12000, "InstantAmperage": 2500
+        ]
+        let sample = BatteryCollector.parse(properties)
+        #expect(sample.chargingPowerWatts == 30)
+        #expect(sample.inputPowerWatts == nil)
+        properties["InstantAmperage"] = UInt64.max
+        #expect(BatteryCollector.parse(properties).chargingPowerWatts == nil)
+    }
+}

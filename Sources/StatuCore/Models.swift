@@ -382,6 +382,8 @@ public struct BatterySample: Equatable, Sendable {
     public let cycleCount: Int?
     public let temperatureC: Double?
     public let systemPowerWatts: Double?
+    public let inputPowerWatts: Double?
+    public let chargingPowerWatts: Double?
 
     public init(
         percent: Int,
@@ -392,7 +394,9 @@ public struct BatterySample: Equatable, Sendable {
         healthPercent: Int? = nil,
         cycleCount: Int? = nil,
         temperatureC: Double? = nil,
-        systemPowerWatts: Double? = nil
+        systemPowerWatts: Double? = nil,
+        chargingPowerWatts: Double? = nil,
+        inputPowerWatts: Double? = nil
     ) {
         self.percent = percent
         self.isPluggedIn = isPluggedIn
@@ -403,6 +407,8 @@ public struct BatterySample: Equatable, Sendable {
         self.cycleCount = cycleCount
         self.temperatureC = temperatureC
         self.systemPowerWatts = systemPowerWatts
+        self.chargingPowerWatts = chargingPowerWatts
+        self.inputPowerWatts = inputPowerWatts
     }
 }
 

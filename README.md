@@ -42,12 +42,13 @@ Switch anytime from the popover settings or by right-clicking the menu bar icon:
 
 Click the menu bar indicator to open the native macOS 27 popover:
 
-- **Health Verdict Banner:** Plain-language status headline with live context (e.g., *Quiet CPU · Normal memory · 56°C · 15.2W*, or the exact top culprit process when something needs attention).
+- **Health Verdict Banner:** Plain-language status headline with live context (e.g., *Quiet CPU · Normal memory · 56°C*, or the exact top culprit process when something needs attention).
 - **CPU:** Total/User/System utilization, 1/5/15m load averages, live sparkline, plus click-to-inspect **Performance vs. Efficiency core bars** and **Top CPU processes**.
 - **Memory:** macOS kernel **Memory Pressure** (`Normal` / `Elevated` / `Critical`), App / Wired / Compressed / Cached breakdown bar, Swap usage, and **Top Memory processes**.
 - **GPU & Thermals:** Real-time GPU utilization (Renderer / Tiler / GPU memory via `IOAccelerator`), AppleSMC CPU & GPU die temperatures, Fan RPM (or *Fans silent*), `ProcessInfo.thermalState`, and total system wattage.
 - **Storage:** APFS-aware available capacity (*important usage*), usage bar, and live Read/Write throughput (`IOBlockStorageDriver`).
 - **Network & Battery:** Event-driven interface status (`NWPathMonitor`), local IP, live download/upload rates, plus battery charge, ETA, health %, cycle count, and temperature (automatically hidden on desktop Macs).
+- **Power:** While plugged in, Input shows power entering the Mac and Charge shows power going into the battery (zero while full or on hold). Missing measurements appear as a dash. System consumption is shown separately under GPU & Heat.
 - **Self-Footprint Readout:** Transparently displays Statu's own live CPU % and physical memory footprint in the footer.
 
 ## Engineered for Low Overhead

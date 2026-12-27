@@ -522,6 +522,10 @@ enum BatteryCollector {
               let dict = propsRef?.takeRetainedValue() as? [String: Any]
         else { return nil }
 
+        return parse(dict)
+    }
+
+    static func parse(_ dict: [String: Any]) -> BatterySample {
         let currentCap = (dict["CurrentCapacity"] as? NSNumber)?.intValue ?? 0
         let maxCap = max(1, (dict["MaxCapacity"] as? NSNumber)?.intValue ?? 100)
         let percent = min(100, max(0, (currentCap * 100) / maxCap))
@@ -557,15 +561,23 @@ enum BatteryCollector {
             return (c > 0 && c < 85) ? c : nil
         }()
 
-        let powerWatts: Double? = {
-            guard let telemetry = dict["PowerTelemetryData"] as? [String: Any] else { return nil }
-            if let loadMW = (telemetry["SystemLoad"] as? NSNumber)?.doubleValue, loadMW > 100 {
-                return loadMW / 1000.0
-            }
-            if let powerInMW = (telemetry["SystemPowerIn"] as? NSNumber)?.doubleValue, powerInMW > 100 {
-                return powerInMW / 1000.0
-            }
-            return nil
+        let telemetry = dict["PowerTelemetryData"] as? [String: Any]
+        func watts(_ key: String) -> Double? {
+            guard let mw = (telemetry?[key] as? NSNumber)?.doubleValue,
+                  (0...1_000_000).contains(mw) else { return nil }
+            return mw / 1000
+        }
+
+        // Input includes the Mac's load. Only positive battery current charges the cells.
+        let chargingWatts: Double? = {
+            guard isPluggedIn else { return nil }
+            guard isCharging else { return 0 }
+            if let power = watts("BatteryPower"), power > 0 { return power }
+            guard let mv = (dict["Voltage"] as? NSNumber)?.doubleValue,
+                  (1...50_000).contains(mv),
+                  let ma = (dict["InstantAmperage"] as? NSNumber ?? dict["Amperage"] as? NSNumber)?.doubleValue,
+                  (0...50_000).contains(ma) else { return nil }
+            return mv * ma / 1_000_000
         }()
 
         return BatterySample(
@@ -577,7 +589,9 @@ enum BatteryCollector {
             healthPercent: healthPercent,
             cycleCount: cycleCount,
             temperatureC: tempC,
-            systemPowerWatts: powerWatts
+            systemPowerWatts: watts("SystemLoad"),
+            chargingPowerWatts: chargingWatts,
+            inputPowerWatts: isPluggedIn ? watts("SystemPowerIn") : nil
         )
     }
 }

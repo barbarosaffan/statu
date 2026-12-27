@@ -149,7 +149,7 @@ struct MetricCard<Visual: View>: View {
                     .font(.system(size: 10.5))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(11)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -267,6 +267,8 @@ struct ProcessRow: View {
                 .font(.system(size: 11, weight: .medium))
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .help(process.name)
+                .layoutPriority(-1)
             Spacer(minLength: 6)
             if primaryMetric == .cpu {
                 Text(String(format: "%.1f%%", process.cpuPercent))
@@ -277,7 +279,7 @@ struct ProcessRow: View {
                     .font(.system(size: 10.5))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
-                    .frame(width: 52, alignment: .trailing)
+                    .frame(minWidth: 52, alignment: .trailing)
             } else {
                 Text(StatuFormat.bytes(process.memoryBytes, decimals: 1))
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
@@ -286,7 +288,7 @@ struct ProcessRow: View {
                     .font(.system(size: 10.5))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
-                    .frame(width: 36, alignment: .trailing)
+                    .frame(minWidth: 40, alignment: .trailing)
             }
         }
         .padding(.vertical, 2)
@@ -305,7 +307,7 @@ struct KeyValuePill: View {
             Text(value)
                 .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                 .monospacedDigit()
-                .lineLimit(1)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

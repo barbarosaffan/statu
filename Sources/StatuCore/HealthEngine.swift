@@ -356,9 +356,6 @@ public struct HealthEngine: Sendable {
         } else {
             parts.append(snapshot.thermal.state.label)
         }
-        if let watts = snapshot.thermal.systemPowerWatts {
-            parts.append(StatuFormat.watts(watts))
-        }
         return parts.joined(separator: " · ")
     }
 

@@ -239,8 +239,8 @@ private final class TelemetryWorker: @unchecked Sendable {
             cachedSMC = smcReader.read(includeTempsAndFans: isLive || forceAll || tickCount % 2 == 0)
         }
 
-        // Slow-cadence metrics: every 5 ticks (~15s background / 7.5s live).
-        if forceAll || tickCount % 5 == 0 {
+        // Refresh power with the dashboard, every 15s in the background.
+        if isLive || forceAll || tickCount % 5 == 0 {
             cachedBattery = BatteryCollector.sample()
         }
 

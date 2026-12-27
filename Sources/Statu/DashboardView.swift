@@ -38,7 +38,7 @@ struct DashboardView: View {
             footerBar
         }
         .padding(14)
-        .frame(width: 348)
+        .frame(width: 384)
         .animation(.snappy(duration: 0.18), value: inspectedCard)
         .animation(.snappy(duration: 0.18), value: showSettings)
     }
@@ -53,11 +53,10 @@ struct DashboardView: View {
                 Text(health.headline)
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(health.summary)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -211,7 +210,7 @@ struct DashboardView: View {
             footerParts.append(snap.thermal.state.label)
         }
         if let watts = snap.thermal.systemPowerWatts {
-            footerParts.append(StatuFormat.watts(watts))
+            footerParts.append("System \(StatuFormat.watts(watts))")
         }
 
         return MetricCard(
@@ -293,6 +292,7 @@ struct DashboardView: View {
                         label: "Load 1/5/15",
                         value: String(format: "%.1f / %.1f / %.1f", snap.cpu.loadAverage.one, snap.cpu.loadAverage.five, snap.cpu.loadAverage.fifteen)
                     )
+                    .fixedSize()
                 }
                 processListSection(title: "Top CPU Processes", processes: snap.topCPUProcesses, domain: .cpu)
 
@@ -321,7 +321,7 @@ struct DashboardView: View {
                         value: snap.thermal.gpuTemperatureC.map { StatuFormat.temperature($0, useFahrenheit: preferences.useFahrenheit) } ?? "—"
                     )
                     KeyValuePill(
-                        label: "Power",
+                        label: "System",
                         value: snap.thermal.systemPowerWatts.map(StatuFormat.watts) ?? "—"
                     )
                     KeyValuePill(
@@ -396,35 +396,32 @@ struct DashboardView: View {
                 .foregroundStyle(snap.network.isConnected ? Color.accentColor : Color.secondary)
                 .frame(width: 18)
 
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     Text(snap.network.interfaceKind.label)
                         .font(.system(size: 11.5, weight: .semibold))
-                    if let ip = snap.network.localIP {
-                        Text(ip)
-                            .font(.system(size: 10))
-                            .monospacedDigit()
-                            .foregroundStyle(.tertiary)
-                    }
+                    Text(snap.network.interfaceName)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
                 }
-                Text(snap.network.isConnected ? (snap.network.interfaceName.isEmpty ? "Connected" : snap.network.interfaceName) : "No active network")
-                    .font(.system(size: 10))
+                Text(snap.network.isConnected ? (snap.network.localIP ?? "Connected") : "No active network")
+                    .font(.system(size: 10.5))
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer(minLength: 4)
 
-            HStack(spacing: 10) {
+            VStack(alignment: .trailing, spacing: 2) {
                 Label(StatuFormat.rate(snap.network.downloadBytesPerSec), systemImage: "arrow.down")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(.primary)
                 Label(StatuFormat.rate(snap.network.uploadBytesPerSec), systemImage: "arrow.up")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
             .labelStyle(.titleAndIcon)
+            .font(.system(size: 11, weight: .medium))
+            .monospacedDigit()
+            .fixedSize()
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 8)
@@ -452,6 +449,10 @@ struct DashboardView: View {
         if let h = battery.healthPercent { healthMeta.append("Health \(h)%") }
         if let c = battery.cycleCount { healthMeta.append("\(c) cycles") }
 
+        if let t = battery.temperatureC {
+            healthMeta.append(StatuFormat.temperature(t, useFahrenheit: preferences.useFahrenheit))
+        }
+
         return HStack(spacing: 8) {
             Image(systemName: batterySymbol(battery))
                 .font(.system(size: 13, weight: .medium))
@@ -471,11 +472,23 @@ struct DashboardView: View {
 
             Spacer(minLength: 4)
 
-            if let t = battery.temperatureC {
-                Text(StatuFormat.temperature(t, useFahrenheit: preferences.useFahrenheit))
-                    .font(.system(size: 10.5))
-                    .monospacedDigit()
+            if battery.isPluggedIn {
+                Grid(alignment: .trailing, horizontalSpacing: 6, verticalSpacing: 2) {
+                    GridRow {
+                        Text("Charge").foregroundStyle(.secondary)
+                        Text(battery.chargingPowerWatts.map(StatuFormat.watts) ?? "—")
+                            .foregroundStyle(battery.isCharging ? HealthLevel.ok.accentColor : Color.primary)
+                    }
+                    GridRow {
+                        Text("Input")
+                        Text(battery.inputPowerWatts.map(StatuFormat.watts) ?? "—")
+                    }
                     .foregroundStyle(.secondary)
+                }
+                .font(.system(size: 11, weight: .medium))
+                .monospacedDigit()
+                .fixedSize()
+                .help("Charge is power going into the battery. Input is total power drawn from the adapter.")
             }
         }
         .padding(.horizontal, 11)
