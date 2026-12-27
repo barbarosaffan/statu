@@ -92,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         NSApp.setActivationPolicy(.accessory)
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem.isVisible = true
         if let button = statusItem.button {
             button.imagePosition = .imageLeading
             button.target = self
@@ -135,6 +136,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let wsCenter = NSWorkspace.shared.notificationCenter
         if let sleepObserver { wsCenter.removeObserver(sleepObserver) }
         if let wakeObserver { wsCenter.removeObserver(wakeObserver) }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if let button = statusItem?.button, popover?.isShown != true {
+            togglePopover(from: button)
+        }
+        return true
     }
 
     // MARK: - Menu Bar Interaction
@@ -315,6 +323,8 @@ struct StatuEntrypoint {
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
-        app.run()
+        withExtendedLifetime(delegate) {
+            app.run()
+        }
     }
 }
