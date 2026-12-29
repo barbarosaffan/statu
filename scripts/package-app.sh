@@ -9,6 +9,16 @@ CONTENTS="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS/MacOS"
 RESOURCES_DIR="$CONTENTS/Resources"
 
+# Never silently change the identity used by macOS Accessibility.
+IDENTITY="${STATU_SIGNING_IDENTITY:-}"
+if [[ -z "$IDENTITY" ]]; then
+    IDENTITY="$(security find-identity -v -p codesigning | awk '/"Apple Development:/ { print $2 }')"
+    if [[ -z "$IDENTITY" || "$IDENTITY" == *$'\n'* ]]; then
+        echo "Set STATU_SIGNING_IDENTITY to one Apple Development certificate SHA-1, or - for an explicit ad-hoc build." >&2
+        exit 1
+    fi
+fi
+
 echo "Building $APP_NAME (release)..."
 cd "$ROOT_DIR"
 swift build -c release
@@ -162,7 +172,9 @@ SWIFT
 iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/AppIcon.icns"
 rm -rf "$(dirname "$ICONSET_DIR")"
 
-codesign --force --deep --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
+codesign --force --sign "$IDENTITY" "$APP_BUNDLE"
+codesign --verify --strict --verbose=2 "$APP_BUNDLE"
+codesign -dr - "$APP_BUNDLE"
 
 echo "Packaged: $APP_BUNDLE"
 du -sh "$APP_BUNDLE"

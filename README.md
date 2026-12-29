@@ -38,6 +38,18 @@ Switch anytime from the popover settings or by right-clicking the menu bar icon:
 
 > Each health level uses both a distinct color and a distinct silhouette (circle halo → rounded diamond → `!` alert badge) for accessibility.
 
+## App modes
+
+Open the dashboard and use the ellipsis next to Apps to save the currently open regular apps as Routine. Check the apps to keep open in Lite. Newly captured apps default to checked. Lite also requests a normal quit from System Settings. New Routine captures exclude System Settings. Finder, Statu, background services and other unlisted apps stay untouched.
+
+Click Routine or Lite to apply a profile, or Option-click the menu bar icon to toggle the last selection. Statu opens missing apps and requests normal quit for unchecked apps in Lite. Review any save prompts and reapply if needed. The selection records the last request. Statu does not continuously enforce it or prevent sleep.
+
+### Window layouts
+
+Click the split rectangle beside Lite. Allow Statu under System Settings → Privacy & Security → Accessibility and reopen the popover. Select an app to move its main window into halves, quarters or two-thirds, fill the usable screen, center, or resize by 10%.
+
+Save layout records one standard main window per eligible app in the selected mode. Full-screen and minimized windows are skipped. Positions are relative to each display’s usable area. Restore reapplies the layout without switching modes. Selecting a mode also restores its saved layout. Clear removes that mode’s layout. Apps may enforce minimum sizes or open windows late. Routine retries a missing ChatGPT window once when its saved layout is pending and the app has no windows. For other slow apps, retry Restore once they are ready.
+
 ## Dashboard & Telemetry
 
 Click the menu bar indicator to open the native macOS 27 popover:
@@ -91,13 +103,15 @@ Statu uses sustained-duration hysteresis so brief spikes don't flicker warnings:
 # Run unit tests & live telemetry smoke test
 swift test
 
-# Build release binary and package dist/Statu.app (ad-hoc signed, LSUIElement=true)
+# Package dist/Statu.app with the local Apple Development identity
 ./scripts/package-app.sh
 
 # Install to /Applications and launch
-cp -R dist/Statu.app /Applications/Statu.app
+ditto dist/Statu.app /Applications/Statu.app
 open /Applications/Statu.app
 ```
+
+Packaging selects the sole valid Apple Development identity. If several are installed, set `STATU_SIGNING_IDENTITY` to the certificate SHA-1 from `security find-identity -v -p codesigning`. Keep the same signing team and bundle identifier for updates. For a disposable build without a certificate, use `STATU_SIGNING_IDENTITY=- ./scripts/package-app.sh`. Ad-hoc builds can require renewed Accessibility approval after each change.
 
 You can also open `Package.swift` directly in Xcode.
 

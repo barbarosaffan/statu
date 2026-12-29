@@ -75,6 +75,7 @@ private enum MenuBarGlyphCache {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+    private let modes = AppModes()
     private let monitor = SystemMonitor()
     private let preferences = Preferences()
     private var statusItem: NSStatusItem!
@@ -152,7 +153,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             togglePopover(from: sender)
             return
         }
-        if event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
+        if event.type == .leftMouseUp && event.modifierFlags.contains(.option) && !modes.profile.routine.isEmpty {
+            modes.apply(!modes.lite)
+        } else if event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
             popover?.performClose(nil)
             showContextMenu(from: sender)
         } else {
@@ -165,6 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             popover.performClose(nil)
             return
         }
+        modes.windows.refresh()
         let pop = popover ?? makePopover()
         self.popover = pop
         monitor.setLiveMode(true)
@@ -179,6 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         pop.delegate = self
 
         let rootView = DashboardView(
+            modes: modes,
             monitor: monitor,
             preferences: preferences,
             onQuit: { NSApp.terminate(nil) }

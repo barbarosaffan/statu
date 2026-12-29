@@ -3,6 +3,9 @@ import StatuCore
 import SwiftUI
 
 struct DashboardView: View {
+    let modes: AppModes
+    @State private var arranging = false
+    @State private var editingModes = false
     let monitor: SystemMonitor
     let preferences: Preferences
     let onQuit: () -> Void
@@ -21,6 +24,10 @@ struct DashboardView: View {
                 settingsPanel
                     .transition(.opacity.combined(with: .move(edge: .top)))
             } else {
+                AppModeBar(modes: modes, editing: $editingModes, arranging: $arranging)
+                if arranging { WindowPanel(tools: modes.windows, modes: modes) }
+            }
+            if !showSettings && !editingModes && !arranging {
                 if health.issues.count > 1 {
                     secondaryAlertsStrip
                 }
