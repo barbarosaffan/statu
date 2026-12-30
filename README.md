@@ -48,7 +48,9 @@ Click Routine or Lite to apply a profile, or Option-click the menu bar icon to t
 
 Click the split rectangle beside Lite. Allow Statu under System Settings → Privacy & Security → Accessibility and reopen the popover. Select an app to move its main window into halves, quarters or two-thirds, fill the usable screen, center, or resize by 10%.
 
-Save layout records one standard main window per eligible app in the selected mode. Full-screen and minimized windows are skipped. Positions are relative to each display’s usable area. Restore reapplies the layout without switching modes. Selecting a mode also restores its saved layout. Clear removes that mode’s layout. Apps may enforce minimum sizes or open windows late. Routine retries a missing ChatGPT window once when its saved layout is pending and the app has no windows. For other slow apps, retry Restore once they are ready.
+Use the Desktop menu to send the selected app to another Mission Control desktop. All of that app’s windows move together, and windows it opens later follow until it quits. Create the desktops in Mission Control first; Statu cannot add them.
+
+Save layout records one standard main window per eligible app in the selected mode, with its desktop number. Layouts saved by older versions have no desktop, so save them again. Full-screen and minimized windows are skipped. Positions are relative to each display’s usable area. Restore reapplies the layout without switching modes. Selecting a mode also restores its saved layout. Clear removes that mode’s layout. Apps may enforce minimum sizes or open windows late. Routine retries a missing ChatGPT window once when its saved layout is pending and the app has no windows. For other slow apps, retry Restore once they are ready.
 
 ## Dashboard & Telemetry
 

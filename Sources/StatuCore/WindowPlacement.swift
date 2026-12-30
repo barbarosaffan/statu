@@ -32,10 +32,13 @@ public enum WindowPreset: String, CaseIterable, Sendable {
 
 public struct SavedWindowFrame: Codable, Sendable {
     public let display: UInt32
+    /// Mission Control desktop number, starting at 1. Nil in layouts saved before desktops were recorded.
+    public let desktop: Int?
     private let relative: CGRect
 
-    public init(frame: CGRect, area: CGRect, display: UInt32) {
+    public init(frame: CGRect, area: CGRect, display: UInt32, desktop: Int? = nil) {
         self.display = display
+        self.desktop = desktop
         relative = CGRect(x: (frame.minX - area.minX)/area.width, y: (frame.minY - area.minY)/area.height,
                           width: frame.width/area.width, height: frame.height/area.height)
     }
